@@ -148,6 +148,26 @@
 	color: var(--spice-main) !important;
 }
 
+/* Save top songs as a playlist, in the section head */
+.mw-save {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.mw-select {
+	background: rgba(var(--spice-rgb-text), 0.07);
+	border: 0;
+	border-radius: 999px;
+	color: var(--spice-text);
+	padding: 6px 10px;
+	font: inherit;
+	font-size: 0.875rem;
+	color-scheme: dark;
+}
+
 .mw-more {
 	margin-top: 12px;
 }

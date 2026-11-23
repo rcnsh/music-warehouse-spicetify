@@ -34,6 +34,11 @@ Spotify, so it covers your whole history and not just Spotify's last 50 plays.
 | **Wrapped**: any range the warehouse has computed | `/api/wrapped/ranges`, `/api/wrapped` |
 | **Concerts**: upcoming gigs for the artists you play most | `/api/concerts` |
 
+**Save as playlist**, next to Top songs, saves your top 25, 50 (the default),
+100 or 200 songs for the selected range as a new playlist in your library,
+named for the range (e.g. "Top 50 · Past 4 weeks") and dated in its
+description. It is a snapshot: it doesn't update as you keep listening.
+
 Every song and artist opens a page of its own, with totals, plays by month,
 top songs and recent plays (`/api/track`, `/api/artist`, `/api/plays`). Hover
 a row for a play button; artist pages link to Spotify's own.
@@ -50,7 +55,9 @@ flowchart LR
 ```
 
 The app only calls the warehouse's `/api/*` routes, never Spotify's Web API,
-so Spotify's rate limits and endpoint removals don't affect it. Requests are
+so Spotify's rate limits and endpoint removals don't affect it. Saving a
+playlist uses the client's own playlist APIs (`Spicetify.Platform.RootlistAPI`
+and `PlaylistAPI`), as Spotify's "Add to playlist" does. Requests are
 plain `fetch` calls with your token as a bearer header, sent from the client's
 origin, `https://xpui.app.spotify.com`; that is why the warehouse has to allow
 that origin for CORS. A stat the warehouse is still computing answers `503`

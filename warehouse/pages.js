@@ -3,14 +3,92 @@
 
 // --- Overview ---------------------------------------------------------------
 
+// `period` names the range in a saved playlist's title.
 const RANGES = [
-	{ key: "4w", label: "4 weeks", days: 28 },
-	{ key: "6m", label: "6 months", days: 182 },
-	{ key: "1y", label: "Year", days: 365 },
+	{ key: "4w", label: "4 weeks", period: "Past 4 weeks", days: 28 },
+	{ key: "6m", label: "6 months", period: "Past 6 months", days: 182 },
+	{ key: "1y", label: "Year", period: "Past year", days: 365 },
 	// The API allows ranges up to 3,660 days, counted in its own zone; one less
 	// leaves room for a DST change between the client's days and the Worker's.
-	{ key: "all", label: "All time", days: 3659 },
+	{ key: "all", label: "All time", period: "All time", days: 3659 },
 ];
+
+/** Song counts a top-songs playlist can have, and the one it starts on. */
+const PLAYLIST_SIZES = [25, 50, 100, 200];
+const DEFAULT_PLAYLIST_SIZE = 50;
+
+/** A bare Spotify id: 22 base-62 characters. */
+const SPOTIFY_ID = /^[0-9A-Za-z]{22}$/;
+
+/**
+ * Name and description for a playlist of a range's top `count` songs, e.g.
+ * "Top 50 · Past 4 weeks". The playlist is a snapshot, so the description
+ * dates it; all time has no real start, so it says "as of" instead.
+ */
+function topSongsPlaylist(range, count, from, to) {
+	const songs = `Your ${formatNumber(count)} most-played ${count === 1 ? "song" : "songs"}`;
+	const when = range.key === "all" ? `of all time, as of ${formatDate(to)}` : `from ${formatDate(from)} to ${formatDate(to)}`;
+	return { name: `Top ${formatNumber(count)} · ${range.period}`, description: `${songs} ${when}. Saved from Warehouse.` };
+}
+
+/**
+ * Saves a range's top `limit` songs as a new playlist in the user's library,
+ * through the client's own playlist APIs, and returns its name and URI.
+ */
+async function saveTopSongs(range, limit, settings) {
+	const from = localDay(range.days - 1);
+	const to = localDay();
+	const data = await api(`/api/top-tracks?from=${from}&to=${to}&tz=${encodeURIComponent(TZ)}&limit=${limit}`, settings);
+	const uris = (data.tracks ?? []).map((track) => track.id).filter((id) => SPOTIFY_ID.test(id ?? "")).map((id) => `spotify:track:${id}`);
+	if (uris.length === 0) throw new Error("There are no songs in this range to save.");
+	const { name, description } = topSongsPlaylist(range, uris.length, data.from ?? from, data.to ?? to);
+	const { RootlistAPI, PlaylistAPI } = Spicetify.Platform;
+	const uri = await RootlistAPI.createPlaylist(name, { before: "start" });
+	if (!uri) throw new Error("Spotify didn't create the playlist.");
+	try {
+		await PlaylistAPI.add(uri, uris, { before: "start" });
+	} catch (error) {
+		// Don't leave an empty playlist behind; another click makes a fresh one.
+		await RootlistAPI.remove([{ uri }]);
+		throw error;
+	}
+	// The description is a nicety; a client without setAttributes still gets the songs.
+	try {
+		await PlaylistAPI.setAttributes?.(uri, { description });
+	} catch (error) {
+		console.warn("warehouse: playlist description:", error);
+	}
+	return { name, uri };
+}
+
+/** A song-count picker and a button that saves the range's top songs as a playlist. */
+function SavePlaylist({ range, settings }) {
+	const [size, setSize] = useState(DEFAULT_PLAYLIST_SIZE);
+	const [saving, setSaving] = useState(false);
+	const save = async () => {
+		setSaving(true);
+		try {
+			const { name, uri } = await saveTopSongs(range, size, settings);
+			Spicetify.showNotification(`Saved “${name}” to your library`);
+			Spicetify.Platform.History.push(`/playlist/${uri.split(":").pop()}`);
+		} catch (error) {
+			console.error("warehouse: save playlist:", error);
+			Spicetify.showNotification(`Couldn't save the playlist: ${error.message}`, true);
+		} finally {
+			setSaving(false);
+		}
+	};
+	return h(
+		"span",
+		{ className: "mw-save" },
+		h(
+			"select",
+			{ className: "mw-select", "aria-label": "Songs in the playlist", value: size, disabled: saving, onChange: (event) => setSize(Number(event.target.value)) },
+			PLAYLIST_SIZES.map((count) => h("option", { key: count, value: count }, `${count} songs`)),
+		),
+		h("button", { className: "mw-chip", disabled: saving, title: `Save “${topSongsPlaylist(range, size).name}” to your library`, onClick: save }, saving ? "Saving…" : "Save as playlist"),
+	);
+}
 
 /** The window an on-repeat body covers, e.g. "Last 14 days"; the warehouse says how long it is. */
 function onRepeatCaption(data) {
@@ -68,12 +146,12 @@ function JumpBackIn({ settings }) {
 	);
 }
 
-function TopTracks({ settings, query }) {
+function TopTracks({ settings, query, range }) {
 	const state = useApi(`/api/top-tracks?${query}&limit=20`, settings);
 	const tracks = state.data?.tracks ?? [];
 	return h(
 		Section,
-		{ title: "Top songs" },
+		{ title: "Top songs", aside: tracks.length > 0 && h(SavePlaylist, { range, settings }) },
 		h(Status, { state, empty: state.data && tracks.length === 0 }),
 		h(
 			"div",
@@ -151,7 +229,7 @@ function Overview({ settings }) {
 		h(OnRepeat, { settings }),
 		h(JumpBackIn, { settings }),
 		h(Chips, { options: RANGES, value: range.key, onChange: choose }),
-		h("div", { className: "mw-columns" }, h(TopTracks, { settings, query }), h(TopArtists, { settings, query })),
+		h("div", { className: "mw-columns" }, h(TopTracks, { settings, query, range }), h(TopArtists, { settings, query })),
 		h(Rhythm, { settings }),
 	);
 }

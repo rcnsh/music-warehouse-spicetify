@@ -35,7 +35,7 @@ ln -sfn "$app_dir" "$custom_apps/warehouse"
 # Add warehouse to custom_apps only if it isn't there, leaving the others
 # (marketplace and so on) as they are. `spicetify config custom_apps` prints
 # one app per line.
-if spicetify config custom_apps | grep -qx 'warehouse'; then
+if grep -qx 'warehouse' <<<"$(spicetify config custom_apps)"; then
 	echo "warehouse is already in custom_apps."
 else
 	spicetify config custom_apps warehouse
